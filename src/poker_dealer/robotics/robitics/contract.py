@@ -19,6 +19,7 @@ class RobiticsAction(StrEnum):
     FACE_TURN_STOP = "face_turn_stop"
     LINE_RECENTER_START = "line_recenter_start"
     LINE_RECENTER_STOP = "line_recenter_stop"
+    PRESET_TURN = "preset_turn"
     DISPENSE_ONE = "dispense_one"
     STOP = "stop"
 
@@ -60,6 +61,8 @@ class RobiticsControlPort(Protocol):
         self, payload: Mapping[str, object]
     ) -> Mapping[str, object]: ...
 
+    def get_action_result(self, request_id: str) -> RobiticsActionResult: ...
+
     def set_motor_enabled(self, enabled: bool) -> Mapping[str, object]: ...
 
     def follow_line_to_end(self, request_id: str) -> RobiticsActionResult: ...
@@ -77,6 +80,13 @@ class RobiticsControlPort(Protocol):
     ) -> RobiticsActionResult: ...
 
     def stop_line_recenter(self, request_id: str) -> RobiticsActionResult: ...
+
+    def preset_turn(
+        self,
+        request_id: str,
+        direction: RobiticsDirection,
+        degrees: int,
+    ) -> RobiticsActionResult: ...
 
     def dispense_one(self, request_id: str) -> RobiticsActionResult: ...
 

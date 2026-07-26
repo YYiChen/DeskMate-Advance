@@ -54,7 +54,7 @@ retry-safe action IDs.  A dispense retry reads the cached/token result and
 never issues a second M3/M4 request.  Existing browser endpoints and the
 `DealerPort` evidence contract were not changed.
 
-Focused DeskMate robotics tests pass (6/6).  The full DeskMate suite reaches
+Focused DeskMate robotics tests pass (8/8).  The full DeskMate suite reaches
 438 passing tests; its sole failure is the pre-existing missing
 `models/assets/hand_landmarker.task` preflight asset.  The full Pi service suite
 passes 85 tests with 3 expected environment skips.  No camera, serial port,

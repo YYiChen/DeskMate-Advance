@@ -5,15 +5,17 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 from pathlib import Path
+import re
 from typing import Any, Mapping, Protocol
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from urllib.request import Request, urlopen
 
 from .contract import RobiticsAction, RobiticsActionResult, RobiticsDirection
 
 
 ROBITICS_API_VERSION = "1.0"
+REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$")
 
 
 class RobiticsControlError(RuntimeError):
@@ -190,6 +192,14 @@ class RobiticsHttpClient:
             raise ValueError("enabled must be a boolean")
         return self._post("/api/robotics/v1/gate", {"enabled": enabled}, "gate")
 
+    def get_action_result(self, request_id: str) -> RobiticsActionResult:
+        normalized = _request_id(request_id)
+        value = self._get(
+            f"/api/robotics/v1/requests/{quote(normalized, safe='')}",
+            "result",
+        )
+        return _parse_action_result(value, normalized)
+
     def follow_line_to_end(self, request_id: str) -> RobiticsActionResult:
         return self._action(request_id, RobiticsAction.FOLLOW_LINE_TO_END)
 
@@ -216,6 +226,21 @@ class RobiticsHttpClient:
     def stop_line_recenter(self, request_id: str) -> RobiticsActionResult:
         return self._action(request_id, RobiticsAction.LINE_RECENTER_STOP)
 
+    def preset_turn(
+        self,
+        request_id: str,
+        direction: RobiticsDirection,
+        degrees: int,
+    ) -> RobiticsActionResult:
+        if isinstance(degrees, bool) or degrees not in {90, 180}:
+            raise ValueError("degrees must be 90 or 180")
+        return self._action(
+            request_id,
+            RobiticsAction.PRESET_TURN,
+            direction=direction,
+            extra={"degrees": degrees},
+        )
+
     def dispense_one(self, request_id: str) -> RobiticsActionResult:
         return self._action(
             request_id,
@@ -239,8 +264,7 @@ class RobiticsHttpClient:
         direction: RobiticsDirection | None = None,
         extra: Mapping[str, object] | None = None,
     ) -> RobiticsActionResult:
-        if not request_id.strip():
-            raise ValueError("request_id must not be blank")
+        request_id = _request_id(request_id)
         payload: dict[str, object] = {
             "request_id": request_id,
             "action": action.value,
@@ -252,33 +276,7 @@ class RobiticsHttpClient:
         if extra:
             payload.update(extra)
         value = self._post("/api/robotics/v1/actions", payload, "result")
-        detail = value.get("detail")
-        if not isinstance(detail, Mapping):
-            raise RobiticsControlError("action result detail must be an object")
-        try:
-            actual_action = RobiticsAction(str(value.get("action", "")))
-        except ValueError as exc:
-            raise RobiticsControlError("action result contains an unknown action") from exc
-        if str(value.get("request_id", "")) != request_id:
-            raise RobiticsControlError("action result request_id does not match request")
-        if actual_action is not action:
-            raise RobiticsControlError("action result does not match request")
-        return RobiticsActionResult(
-            request_id=str(value.get("request_id", "")),
-            action=actual_action,
-            accepted=value.get("accepted") is True,
-            detail=detail,
-            completion_evidence=(
-                str(value["completion_evidence"])
-                if value.get("completion_evidence") is not None
-                else None
-            ),
-            physical_card_exit_verified=(
-                value.get("physical_card_exit_verified")
-                if isinstance(value.get("physical_card_exit_verified"), bool)
-                else None
-            ),
-        )
+        return _parse_action_result(value, request_id, expected_action=action)
 
     def _get(self, path: str, key: str) -> Mapping[str, object]:
         response = self.transport.request(
@@ -308,6 +306,51 @@ def _integer(value: Mapping[str, object], key: str, default: int) -> int:
     return raw
 
 
+def _request_id(value: object) -> str:
+    normalized = str(value or "").strip()
+    if not REQUEST_ID_PATTERN.fullmatch(normalized):
+        raise ValueError(
+            "request_id must be 1 to 160 URL-safe characters "
+            "(letters, digits, dot, underscore, colon or hyphen)"
+        )
+    return normalized
+
+
+def _parse_action_result(
+    value: Mapping[str, object],
+    request_id: str,
+    *,
+    expected_action: RobiticsAction | None = None,
+) -> RobiticsActionResult:
+    detail = value.get("detail")
+    if not isinstance(detail, Mapping):
+        raise RobiticsControlError("action result detail must be an object")
+    try:
+        actual_action = RobiticsAction(str(value.get("action", "")))
+    except ValueError as exc:
+        raise RobiticsControlError("action result contains an unknown action") from exc
+    if str(value.get("request_id", "")) != request_id:
+        raise RobiticsControlError("action result request_id does not match request")
+    if expected_action is not None and actual_action is not expected_action:
+        raise RobiticsControlError("action result does not match request")
+    return RobiticsActionResult(
+        request_id=request_id,
+        action=actual_action,
+        accepted=value.get("accepted") is True,
+        detail=detail,
+        completion_evidence=(
+            str(value["completion_evidence"])
+            if value.get("completion_evidence") is not None
+            else None
+        ),
+        physical_card_exit_verified=(
+            value.get("physical_card_exit_verified")
+            if isinstance(value.get("physical_card_exit_verified"), bool)
+            else None
+        ),
+    )
+
+
 def _unwrap(response: Mapping[str, object], key: str) -> Mapping[str, object]:
     if response.get("ok") is not True:
         raise RobiticsControlError(str(response.get("error", "Robitics request failed")))
@@ -329,6 +372,7 @@ def _error_message(raw: bytes) -> str | None:
 
 __all__ = [
     "JsonTransport",
+    "REQUEST_ID_PATTERN",
     "ROBITICS_API_VERSION",
     "RobiticsControlConfig",
     "RobiticsControlError",

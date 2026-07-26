@@ -145,3 +145,55 @@ def test_client_fails_closed_on_rejected_or_malformed_response() -> None:
     )
     with pytest.raises(RobiticsControlError, match="unsupported API version"):
         client.follow_line_to_end("follow-2")
+
+
+def test_client_can_resolve_a_lost_response_without_reposting() -> None:
+    transport = FakeTransport()
+    client = RobiticsHttpClient(
+        RobiticsControlConfig("http://robot.local:5000"), transport=transport
+    )
+    transport.responses.append(
+        {
+            "ok": True,
+            "result": {
+                "api_version": "1.0",
+                "request_id": "face-lost.1",
+                "action": "face_turn_start",
+                "accepted": True,
+                "detail": {"state": "FACE_CENTER_TURN"},
+            },
+        }
+    )
+
+    result = client.get_action_result("face-lost.1")
+    assert result.action is RobiticsAction.FACE_TURN_START
+    assert transport.calls[0][0] == "GET"
+    assert transport.calls[0][1].endswith("/requests/face-lost.1")
+    with pytest.raises(ValueError, match="URL-safe"):
+        client.get_action_result("face lost/1")
+
+
+def test_preset_turn_uses_the_same_semantic_action_contract() -> None:
+    transport = FakeTransport()
+    client = RobiticsHttpClient(
+        RobiticsControlConfig("http://robot.local:5000"), transport=transport
+    )
+    transport.responses.append(
+        {
+            "ok": True,
+            "result": {
+                "api_version": "1.0",
+                "request_id": "preset-1",
+                "action": "preset_turn",
+                "accepted": True,
+                "detail": {"state": "MANUAL_STEP"},
+            },
+        }
+    )
+
+    result = client.preset_turn("preset-1", RobiticsDirection.RIGHT, 90)
+    assert result.action is RobiticsAction.PRESET_TURN
+    assert transport.calls[0][2]["direction"] == "RIGHT"
+    assert transport.calls[0][2]["degrees"] == 90
+    with pytest.raises(ValueError, match="90 or 180"):
+        client.preset_turn("preset-invalid", RobiticsDirection.LEFT, 45)
