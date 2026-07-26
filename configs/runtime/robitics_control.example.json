@@ -1,0 +1,13 @@
+{
+  "schema_version": "1.0",
+  "base_url": "http://100.80.46.54:5000",
+  "request_timeout_ms": 1200,
+  "poll_interval_ms": 100,
+  "action_timeout_ms": 25000,
+  "dispense": {
+    "feed_pwm": -255,
+    "feed_duration_ms": 5000,
+    "deal_pwm": 255,
+    "deal_duration_ms": 1000
+  }
+}
